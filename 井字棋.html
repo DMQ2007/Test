@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>消失井字棋 · 每方第四步起移除三步前棋子</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; margin: 0;
+      background: linear-gradient(145deg, #1e2b3c 0%, #0f1722 100%);
+      font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+    }
+    .game-container {
+      background: #1e2a36; border-radius: 3rem; padding: 2rem 2rem 2.2rem;
+      box-shadow: 0 25px 35px rgba(0,0,0,0.6), inset 0 1px 4px rgba(255,255,255,0.08);
+      border: 1px solid #3e4f5e;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 110px);
+      grid-template-rows: repeat(3, 110px);
+      gap: 12px; background: #2e3d4b; padding: 12px;
+      border-radius: 2.2rem;
+      box-shadow: inset 0 0 10px #0e1419, 0 10px 15px #0a0f14;
+    }
+    .cell {
+      display: flex; justify-content: center; align-items: center;
+      background: #1e2a36; border-radius: 1.5rem;
+      font-size: 5rem; font-weight: 700; color: white;
+      text-shadow: 2px 4px 8px black; cursor: pointer;
+      box-shadow: 0 8px 0 #0b1115, 0 8px 12px rgba(0,0,0,0.5);
+      transition: all 0.08s ease-in; border: 1px solid #4f6377;
+    }
+    .cell:active {
+      transform: translateY(6px);
+      box-shadow: 0 2px 0 #0b1115, 0 8px 12px rgba(0,0,0,0.5);
+    }
+    .cell.disabled { cursor: not-allowed; opacity: 0.9; transform: translateY(4px); }
+    .cell.X { color: #6bc9ff; }
+    .cell.O { color: #ffb347; }
+    .status-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 1.8rem 0.3rem 0.6rem; color: #cddbe9; font-weight: 600;
+    }
+    .turn-indicator {
+      display: flex; align-items: center; gap: 8px;
+      background: #101b24; padding: 0.6rem 1.4rem; border-radius: 3rem;
+      box-shadow: inset 0 2px 5px #00000055, 0 4px 6px #00000033;
+    }
+    .turn-icon { font-size: 1.8rem; font-weight: 800; }
+    .reset-btn {
+      background: #33495e; border: none; color: white; font-weight: 700;
+      font-size: 1.2rem; padding: 0.7rem 1.8rem; border-radius: 3rem;
+      cursor: pointer; box-shadow: 0 6px 0 #141e27, 0 6px 12px black;
+      transition: 0.06s linear; border: 1px solid #5e7b96;
+    }
+    .reset-btn:active { transform: translateY(5px); box-shadow: 0 1px 0 #141e27, 0 6px 12px black; }
+    .message {
+      text-align: center; font-size: 1.2rem; min-height: 2.2rem;
+      color: #ffe082; font-weight: 600; text-shadow: 0 2px 5px black; margin-top: 0.6rem;
+    }
+    .footnote {
+      color: #7d95ab; text-align: center; margin-top: 1rem;
+      font-size: 0.9rem; font-style: italic;
+    }
+  </style>
+</head>
+<body>
+<div class="game-container">
+  <div class="board" id="board"></div>
+  <div class="status-bar">
+    <div class="turn-indicator">
+      <span class="turn-icon" id="turnIcon">❌</span>
+      <span id="turnText">玩家 X 回合</span>
+    </div>
+    <button class="reset-btn" id="resetBtn">↻ 重来</button>
+  </div>
+  <div class="message" id="message"></div>
+  <div class="footnote">每位玩家从自己的第4步起，每走一步移除自己3步前的棋子</div>
+</div>
+
+<script>
+(function() {
+  const boardSize = 9;
+  let board = Array(boardSize).fill('');
+  let currentPlayer = 'X';
+  let gameOver = false;
+  let winner = null;
+
+  // 关键：分别记录每个玩家的落子索引队列
+  let xMoves = [];   // X 玩家落子顺序 [index1, index2, ...]
+  let oMoves = [];   // O 玩家落子顺序
+
+  const winPatterns = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  const boardEl = document.getElementById('board');
+  const turnIcon = document.getElementById('turnIcon');
+  const turnText = document.getElementById('turnText');
+  const messageEl = document.getElementById('message');
+  const resetBtn = document.getElementById('resetBtn');
+
+  function resetGame() {
+    board = Array(boardSize).fill('');
+    currentPlayer = 'X';
+    gameOver = false;
+    winner = null;
+    xMoves = [];
+    oMoves = [];
+    messageEl.textContent = '';
+    renderBoard();
+    updateTurnDisplay();
+  }
+
+  function renderBoard() {
+    boardEl.innerHTML = '';
+    for (let i = 0; i < boardSize; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      if (board[i] !== '') {
+        cell.textContent = board[i];
+        cell.classList.add(board[i]);
+      }
+      if (board[i] !== '' || gameOver) cell.classList.add('disabled');
+      cell.addEventListener('click', (function(index) {
+        return function() { handleCellClick(index); };
+      })(i));
+      boardEl.appendChild(cell);
+    }
+  }
+
+  function updateTurnDisplay() {
+    if (gameOver) {
+      if (winner === 'X') { turnIcon.textContent = '❌'; turnText.textContent = '玩家 X 获胜！'; }
+      else if (winner === 'O') { turnIcon.textContent = '⭕'; turnText.textContent = '玩家 O 获胜！'; }
+      else if (winner === 'draw') { turnIcon.textContent = '🤝'; turnText.textContent = '平局'; }
+      else { turnIcon.textContent = '🏁'; turnText.textContent = '游戏结束'; }
+    } else {
+      turnIcon.textContent = currentPlayer === 'X' ? '❌' : '⭕';
+      turnText.textContent = `玩家 ${currentPlayer} 回合`;
+    }
+  }
+
+  function checkWinner() {
+    for (let pattern of winPatterns) {
+      const [a,b,c] = pattern;
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
+    }
+    if (board.every(cell => cell !== '')) return 'draw';
+    return null;
+  }
+
+  function handleCellClick(index) {
+    if (gameOver || board[index] !== '') return;
+
+    // 1. 当前玩家落子
+    board[index] = currentPlayer;
+
+    // 2. 把这次落子加入对应玩家的队列
+    if (currentPlayer === 'X') {
+      xMoves.push(index);
+      // 如果这是 X 的第4步或之后（xMoves.length >= 4），移除3步前的棋子
+      if (xMoves.length >= 4) {
+        // 3步前 = 当前队列长度-4 那个位置（因为刚push进去）
+        // 比如长度=4时，移除 xMoves[0]；长度=5时移除 xMoves[1]
+        const removeIndex = xMoves[xMoves.length - 4];
+        // 防御：确认那个位置当前确实是X（正常情况下一定是，除非被覆盖，但不可能）
+        if (board[removeIndex] === 'X') {
+          board[removeIndex] = '';
+        }
+      }
+    } else { // O
+      oMoves.push(index);
+      if (oMoves.length >= 4) {
+        const removeIndex = oMoves[oMoves.length - 4];
+        if (board[removeIndex] === 'O') {
+          board[removeIndex] = '';
+        }
+      }
+    }
+
+    // 3. 检查输赢（基于移除后的棋盘）
+    const winResult = checkWinner();
+    if (winResult === 'X' || winResult === 'O') {
+      gameOver = true;
+      winner = winResult;
+      messageEl.textContent = `🎉 玩家 ${winner} 赢了！`;
+    } else if (winResult === 'draw') {
+      gameOver = true;
+      winner = 'draw';
+      messageEl.textContent = `🤝 平局！`;
+    } else {
+      currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+    }
+
+    renderBoard();
+    updateTurnDisplay();
+  }
+
+  resetBtn.addEventListener('click', resetGame);
+  renderBoard();
+  updateTurnDisplay();
+})();
+</script>
+</body>
+</html>
