@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>巫师棋</title>
+  <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+
+    body {
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; margin: 0;
+      background: radial-gradient(circle at 30% 20%, #fff5e6 0%, #f7e3c8 55%, #e8cfa8 100%);
+      font-family: 'ZCOOL KuaiLe', 'Comic Sans MS', 'Chalkboard SE',
+                   'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    }
+
+    .game-container {
+      background: #fbf3e4;
+      border-radius: 2.6rem;
+      padding: 1.8rem 1.8rem 2rem;
+      box-shadow: none;
+      border: 3px solid #e3c9a3;
+      position: relative;
+    }
+
+    .title {
+      text-align: center;
+      font-size: 2rem;
+      font-weight: 400;
+      color: #b83b2e;
+      letter-spacing: 4px;
+      margin: 0 0 1rem;
+      font-family: 'ZCOOL KuaiLe', 'Comic Sans MS', 'PingFang SC', sans-serif;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 104px);
+      grid-template-rows: repeat(3, 104px);
+      gap: 12px;
+      background: #f3e3c6;
+      padding: 12px;
+      border-radius: 2rem;
+      box-shadow: none;
+      border: 3px solid #e3c9a3;
+    }
+
+    .cell {
+      display: flex; justify-content: center; align-items: center;
+      background: #fffaf0;
+      border-radius: 1.4rem;
+      font-size: 4.6rem;
+      font-weight: 400;
+      color: #b83b2e;
+      cursor: pointer;
+      box-shadow: none;
+      transition: background 0.1s ease;
+      border: 2px solid #ecd9b8;
+      overflow: hidden;
+    }
+
+    .cell:hover:not(.disabled) { background: #fffdf7; }
+    .cell.disabled { cursor: not-allowed; }
+
+    .cell img {
+      width: 82%;
+      height: 82%;
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+    }
+
+    .cell.X { color: #d99a1e; }
+    .cell.O { color: #c53d2f; }
+
+    @keyframes fadeIn {
+      0% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+    .cell.X, .cell.O { animation: fadeIn 0.35s ease-out; }
+
+    .status-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 1.6rem 0.2rem 0.4rem;
+      color: #7a5a32;
+      font-weight: 700;
+      gap: 12px;
+    }
+
+    .turn-indicator {
+      display: flex; align-items: center; gap: 8px;
+      background: #f3e3c6;
+      padding: 0.55rem 1.3rem;
+      border-radius: 3rem;
+      box-shadow: none;
+      border: 2px solid #e3c9a3;
+      color: #8a5a2a;
+      font-size: 1rem;
+    }
+
+    /* 回合图标：用图片显示 */
+    .turn-icon {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .reset-btn {
+      background: #c53d2f;
+      border: 2px solid #a82e22;
+      color: #fff8ec;
+      font-weight: 700;
+      font-size: 1.05rem;
+      font-family: inherit;
+      padding: 0.65rem 1.5rem;
+      border-radius: 2.5rem;
+      cursor: pointer;
+      box-shadow: none;
+      transition: background 0.12s ease;
+      letter-spacing: 1px;
+    }
+
+    .reset-btn:hover { background: #d14839; }
+    .reset-btn:active { background: #b83b2e; }
+
+    .message {
+      text-align: center;
+      font-size: 1.15rem;
+      min-height: 2rem;
+      color: #b83b2e;
+      font-weight: 700;
+      letter-spacing: 1px;
+      margin-top: 0.5rem;
+    }
+
+    .footnote {
+      color: #a88a62;
+      text-align: center;
+      margin-top: 0.8rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+<div class="game-container">
+  <div class="title">巫师棋</div>
+  <div class="board" id="board"></div>
+
+  <div class="status-bar">
+    <div class="turn-indicator">
+      <img class="turn-icon" id="turnIcon" src="x.png" alt="ad">
+      <span id="turnText">ad 回合</span>
+    </div>
+    <button class="reset-btn" id="resetBtn">↻ 重来</button>
+  </div>
+  <div class="message" id="message"></div>
+  <div class="footnote">每位玩家从自己的第4步起，每走一步移除自己3步前的棋子</div>
+</div>
+
+<script>
+(function() {
+  const boardSize = 9;
+  let board = Array(boardSize).fill('');
+  let currentPlayer = 'X';
+  let gameOver = false;
+  let winner = null;
+
+  let xMoves = [];
+  let oMoves = [];
+
+  const winPatterns = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  const boardEl = document.getElementById('board');
+  const turnIcon = document.getElementById('turnIcon');
+  const turnText = document.getElementById('turnText');
+  const messageEl = document.getElementById('message');
+  const resetBtn = document.getElementById('resetBtn');
+
+  // 玩家显示名与对应图片
+  const PLAYER_NAME = { X: 'ad', O: 'gg' };
+  const PLAYER_IMG  = { X: 'x.png', O: 'o.png' };
+
+  function resetGame() {
+    board = Array(boardSize).fill('');
+    currentPlayer = 'X';
+    gameOver = false;
+    winner = null;
+    xMoves = [];
+    oMoves = [];
+    messageEl.textContent = '';
+    renderBoard();
+    updateTurnDisplay();
+  }
+
+  function renderBoard() {
+    boardEl.innerHTML = '';
+    for (let i = 0; i < boardSize; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+
+      if (board[i] !== '') {
+        const img = document.createElement('img');
+        img.src = PLAYER_IMG[board[i]];
+        img.alt = board[i];
+        img.onerror = function() {
+          this.remove();
+          cell.textContent = board[i];
+        };
+        cell.appendChild(img);
+        cell.classList.add(board[i]);
+      }
+
+      if (board[i] !== '' || gameOver) cell.classList.add('disabled');
+
+      cell.addEventListener('click', (function(index) {
+        return function() { handleCellClick(index); };
+      })(i));
+
+      boardEl.appendChild(cell);
+    }
+  }
+
+  function updateTurnDisplay() {
+    if (gameOver) {
+      if (winner === 'X' || winner === 'O') {
+        turnIcon.src = PLAYER_IMG[winner];
+        turnIcon.alt = PLAYER_NAME[winner];
+        turnText.textContent = `${PLAYER_NAME[winner]} 获胜！`;
+      } else if (winner === 'draw') {
+        turnIcon.src = 'x.png';
+        turnIcon.alt = '平局';
+        turnText.textContent = '平局';
+      } else {
+        turnIcon.src = 'x.png';
+        turnIcon.alt = '结束';
+        turnText.textContent = '游戏结束';
+      }
+    } else {
+      turnIcon.src = PLAYER_IMG[currentPlayer];
+      turnIcon.alt = PLAYER_NAME[currentPlayer];
+      turnText.textContent = `${PLAYER_NAME[currentPlayer]} 回合`;
+    }
+  }
+
+  function checkWinner() {
+    for (let pattern of winPatterns) {
+      const [a,b,c] = pattern;
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
+    }
+    if (board.every(cell => cell !== '')) return 'draw';
+    return null;
+  }
+
+  function handleCellClick(index) {
+    if (gameOver || board[index] !== '') return;
+
+    board[index] = currentPlayer;
+
+    if (currentPlayer === 'X') {
+      xMoves.push(index);
+      if (xMoves.length >= 4) {
+        const removeIndex = xMoves[xMoves.length - 4];
+        if (board[removeIndex] === 'X') board[removeIndex] = '';
+      }
+    } else {
+      oMoves.push(index);
+      if (oMoves.length >= 4) {
+        const removeIndex = oMoves[oMoves.length - 4];
+        if (board[removeIndex] === 'O') board[removeIndex] = '';
+      }
+    }
+
+    const winResult = checkWinner();
+    if (winResult === 'X' || winResult === 'O') {
+      gameOver = true;
+      winner = winResult;
+      messageEl.textContent = `🎉 ${PLAYER_NAME[winner]} 赢了！`;
+    } else if (winResult === 'draw') {
+      gameOver = true;
+      winner = 'draw';
+      messageEl.textContent = `🤝 平局！`;
+    } else {
+      currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+    }
+
+    renderBoard();
+    updateTurnDisplay();
+  }
+
+  resetBtn.addEventListener('click', resetGame);
+  renderBoard();
+  updateTurnDisplay();
+})();
+</script>
+</body>
+</html>
